@@ -19,15 +19,16 @@ One named mechanism, two sleeves (`strategy.py`):
 1. **Pair lock** — when a binary market's YES ask + NO ask sums to
    ≤ 0.995, buy equal quantities of both sides: $1 of payout for under
    $1, whatever resolves.
-2. **Near-certain carry** — buy the favourite side (ask 0.90-0.997) of
+2. **Near-certain carry** — buy the favourite side (ask 0.93-0.997) of
    liquid markets resolving inside the race window. Favourites are
    systematically a little cheap (favourite–longshot bias) and converge
    to $1 into expiry, producing the smooth daily gains MPPM(gamma=10)
    rewards instead of one jump.
 
 Sizing is built for gamma=10, where one bad day costs far more than one
-good day pays: total exposure target 8% of equity, ≤0.6% per market,
-≤1.4% per correlated cluster (Cuba, Iran, BTC, US politics, …), stake
+good day pays: total exposure target 3.5% of equity, ≤0.6% per market,
+≤0.8% per correlated cluster (0.4% for geopolitical clusters, whose
+favourites failed above their implied rate in the historical check), stake
 scaled by sqrt(1−price). Exits bank the carry at bid ≥ 0.999 and cut any
 position whose bid falls 30% below entry — a repriced favourite is how
 gamma=10 scores die.
