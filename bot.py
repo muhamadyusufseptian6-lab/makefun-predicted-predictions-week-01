@@ -269,6 +269,27 @@ def main() -> int:
         pos_for_exit.append({"symbol": symbol, "qty": qty,
                              "avg_price": float(pos.get("avg_cost") or 0)})
 
+    # Resting buys are exposure too: count their unfilled remainder so a
+    # slow-filling order never gets topped up past the caps.
+    if not dry:
+        try:
+            open_orders = http_json(f"{API}/v1/orders?limit=200", key).get("items", [])
+            for order in open_orders:
+                if (order.get("status") in ("accepted", "partially_filled")
+                        and order.get("side") == "buy"
+                        and order.get("asset_class") == "prediction"):
+                    remaining = (float(order.get("qty") or 0)
+                                 - float(order.get("filled_qty") or 0))
+                    if remaining <= 0:
+                        continue
+                    notional = remaining * float(order.get("limit_price") or 0)
+                    symbol = order.get("symbol", "")
+                    held_notional[symbol] = held_notional.get(symbol, 0.0) + notional
+                    cluster = cluster_of_symbol.get(symbol, "other")
+                    held_cluster[cluster] = held_cluster.get(cluster, 0.0) + notional
+        except Exception as exc:
+            log({"event": "open_orders_error", "error": str(exc)[:200]})
+
     race_days_left = max(0.0, (RACE_END - dt.datetime.now(dt.timezone.utc)).total_seconds() / 86400.0)
     planned = plan_exits(pos_for_exit, bids) + plan_buys(
         markets, equity, held_notional, held_cluster, race_days_left)
