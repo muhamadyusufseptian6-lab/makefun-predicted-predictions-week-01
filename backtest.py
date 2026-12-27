@@ -1,8 +1,8 @@
 """Honest checks for the carry sleeve (stdlib only, public data).
 
 1. Historical: resolved Polymarket markets (Gamma, closed=true). For each,
-   take the YES price 7 days before its end date (CLOB prices-history,
-   daily fidelity), buy the favourite side if it was priced 0.90-0.995,
+   take the YES price 7 days before its end date (data-api v2 prices-history,
+   daily buckets), buy the favourite side if it was priced 0.90-0.995,
    hold to settlement. Report win rate vs implied probability and return
    per dollar, overall and split by resolution month (>=3 windows).
 2. Sizing simulation: Monte Carlo of a diversified favourite basket under
@@ -38,33 +38,38 @@ def curl_json(url: str):
 
 def history() -> None:
     markets = []
-    for offset in range(0, 600, 100):
+    for offset in range(0, 400, 100):
         page = curl_json(
             "https://gamma-api.polymarket.com/markets?closed=true&limit=100"
             f"&offset={offset}&order=volumeNum&ascending=false")
         if isinstance(page, list):
             markets += page
-    rows = []
-    for m in markets:
+    def one(m):
         try:
             prices = [float(p) for p in json.loads(m["outcomePrices"])]
             tokens = json.loads(m["clobTokenIds"])
             if sorted(prices) != [0.0, 1.0]:
-                continue
+                return None
             end = dt.datetime.fromisoformat(m["endDate"].replace("Z", "+00:00"))
+            end_ts = int(end.timestamp())
             hist = (curl_json(
-                f"https://clob.polymarket.com/prices-history?market={tokens[0]}"
-                "&interval=max&fidelity=1440") or {}).get("history", [])
-            target = (end - dt.timedelta(days=7)).timestamp()
-            cand = [h for h in hist if h["t"] <= target]
+                "https://data-api.polymarket.com/v2/prices-history"
+                f"?tokenId={tokens[0]}&start={end_ts - 14 * 86400}&end={end_ts}"
+                "&bucketSeconds=86400&limit=100") or {}).get("data", [])
+            target = end_ts - 7 * 86400
+            cand = [h for h in hist if h["timestamp"] <= target]
             if not cand:
-                continue
-            p7 = cand[-1]["p"]
+                return None
+            p7 = cand[-1]["price"]
             fav = max(p7, 1 - p7)
             won = (prices[0] == 1.0) if p7 >= 0.5 else (prices[0] == 0.0)
-            rows.append({"end": m["endDate"][:10], "fav": fav, "won": won})
+            return {"end": m["endDate"][:10], "fav": fav, "won": won}
         except Exception:
-            continue
+            return None
+
+    import concurrent.futures
+    with concurrent.futures.ThreadPoolExecutor(max_workers=16) as pool:
+        rows = [r for r in pool.map(one, markets) if r]
     print(f"resolved markets with T-7d price: {len(rows)}")
     for lo, hi in [(0.85, 0.90), (0.90, 0.95), (0.95, 0.99), (0.90, 0.995)]:
         sel = [r for r in rows if lo <= r["fav"] < hi]
