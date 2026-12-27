@@ -14,9 +14,13 @@ One named mechanism, two sleeves:
 
 Sizing is built for gamma=10, which punishes a single bad day far more
 than it rewards a single good one:
-  - total exposure target 8% of equity,
+  - total exposure target 3.5% of equity (the historical check in
+    backtest.py finds generic T-7d favourites overpriced, so size stays
+    small and only the most certain, soonest-resolving contracts qualify),
   - at most 0.6% of equity in one market,
-  - at most 1.4% of equity in one correlated cluster (Cuba, Iran, BTC...),
+  - at most 0.8% of equity in one correlated cluster, 0.4% for
+    geopolitical clusters (Cuba, Iran, Russia-Ukraine), whose favourites
+    failed above their implied rate in the historical sample,
   - stake scaled by sqrt(1-price): nearer-certain contracts may carry a
     little more, 0.90 favourites a little less.
 Exits: sell into strength at bid >= 0.999 (bank the carry, drop the tail),
@@ -30,11 +34,12 @@ import math
 import re
 from dataclasses import dataclass
 
-TOTAL_EXPOSURE = 0.08
+TOTAL_EXPOSURE = 0.035
 PER_MARKET_CAP = 0.006
-PER_CLUSTER_CAP = 0.014
+PER_CLUSTER_CAP = 0.008
+GEO_CLUSTER_CAP = 0.004  # backtest: geopolitical favourites fail above implied
 PAIR_LOCK_MAX_SUM = 0.995
-FAV_MIN = 0.90
+FAV_MIN = 0.93
 FAV_MAX = 0.997
 MIN_LIQUIDITY = 20_000.0
 MIN_VOLUME_24H = 15_000.0
@@ -112,14 +117,18 @@ def plan_buys(
     if budget <= 0 or equity <= 0:
         return orders
 
+    def cap(cluster: str) -> float:
+        if cluster in ("cuba", "iran", "russia-ukraine"):
+            return GEO_CLUSTER_CAP * equity
+        return PER_CLUSTER_CAP * equity
+
     cluster_room = {
-        c: max(0.0, PER_CLUSTER_CAP * equity - v)
-        for c, v in held_cluster_notional.items()
+        c: max(0.0, cap(c) - v) for c, v in held_cluster_notional.items()
     }
 
     def room(cluster: str) -> float:
         if cluster not in cluster_room:
-            cluster_room[cluster] = PER_CLUSTER_CAP * equity
+            cluster_room[cluster] = cap(cluster)
         return cluster_room[cluster]
 
     # Sleeve 1: pair locks first — riskless before carry.
