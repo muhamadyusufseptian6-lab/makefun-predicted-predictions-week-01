@@ -36,7 +36,7 @@ def test_carry_caps_total_and_cluster():
         markets.append(m)
     orders = plan_buys(markets, 100_000, {}, {}, 7)
     stake = sum(o.qty * o.limit_price for o in orders)
-    assert stake <= 0.014 * 100_000 + 1  # one cluster cap binds first
+    assert stake <= 0.004 * 100_000 + 1  # geopolitical cluster cap binds first
 
 
 def test_carry_skips_illiquid_and_far_expiry():
