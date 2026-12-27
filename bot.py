@@ -155,7 +155,9 @@ def build_markets(key: str, state: dict) -> tuple[list[Market], dict[str, float]
     instruments = fetch_instruments(key)
     by_question: dict[str, dict[str, str]] = {}
     for inst in instruments:
-        by_question.setdefault(inst["name"], {})[inst["outcome_side"]] = inst["symbol"]
+        entry = by_question.setdefault(inst["name"], {})
+        entry[inst["outcome_side"]] = inst["symbol"]
+        entry["event_id"] = inst.get("event_id", "")
 
     cache: dict = state.setdefault("gamma_cache", {})
     now = dt.datetime.now(dt.timezone.utc)
@@ -205,7 +207,8 @@ def build_markets(key: str, state: dict) -> tuple[list[Market], dict[str, float]
                 question=question, yes_symbol=sides["yes"], no_symbol=sides["no"],
                 yes_ask=yes_ask, no_ask=no_ask, yes_bid=yes_bid, no_bid=no_bid,
                 end_days=end_days, liquidity=meta["liquidity"],
-                volume_24h=meta["volume_24h"]))
+                volume_24h=meta["volume_24h"],
+                event_id=sides.get("event_id", "")))
             bids[sides["yes"]] = yes_bid
             bids[sides["no"]] = no_bid
     return markets, bids
@@ -247,9 +250,12 @@ def main() -> int:
     held_notional: dict[str, float] = {}
     held_cluster: dict[str, float] = {}
     question_of = {}
+    cluster_of_symbol = {}
     for m in markets:
         question_of[m.yes_symbol] = m.question
         question_of[m.no_symbol] = m.question
+        cluster_of_symbol[m.yes_symbol] = cluster_of(m.question, m.event_id)
+        cluster_of_symbol[m.no_symbol] = cluster_of(m.question, m.event_id)
     pos_for_exit = []
     for pos in positions:
         symbol = pos.get("symbol", "")
@@ -258,7 +264,7 @@ def main() -> int:
             continue
         notional = abs(float(pos.get("market_value") or pos.get("cost_basis") or 0))
         held_notional[symbol] = held_notional.get(symbol, 0.0) + notional
-        cluster = cluster_of(question_of.get(symbol, symbol))
+        cluster = cluster_of_symbol.get(symbol, cluster_of(question_of.get(symbol, symbol)))
         held_cluster[cluster] = held_cluster.get(cluster, 0.0) + notional
         pos_for_exit.append({"symbol": symbol, "qty": qty,
                              "avg_price": float(pos.get("avg_cost") or 0)})
