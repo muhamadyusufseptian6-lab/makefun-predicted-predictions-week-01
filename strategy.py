@@ -53,11 +53,17 @@ _CLUSTERS = [
 ]
 
 
-def cluster_of(question: str) -> str:
+def cluster_of(question: str, event_id: str = "") -> str:
+    """Correlated-cluster key. Keyword clusters (Cuba, Iran, BTC) win;
+    otherwise the venue event_id groups mutually exclusive outcomes of
+    one event (e.g. OpenAI-best-model YES and Google-best-model NO can
+    both lose together, so they must share one cluster cap)."""
     q = question.lower()
     for name, pattern in _CLUSTERS:
         if re.search(pattern, q):
             return name
+    if event_id:
+        return "evt:" + event_id
     return "other:" + re.sub(r"[^a-z0-9]+", "-", q)[:40]
 
 
@@ -73,6 +79,7 @@ class Market:
     end_days: float  # days from now until resolution/end
     liquidity: float
     volume_24h: float
+    event_id: str = ""
 
 
 @dataclass
@@ -120,7 +127,7 @@ def plan_buys(
         pair_sum = m.yes_ask + m.no_ask
         if pair_sum > PAIR_LOCK_MAX_SUM or pair_sum <= 0:
             continue
-        cluster = cluster_of(m.question)
+        cluster = cluster_of(m.question, m.event_id)
         stake = min(PER_MARKET_CAP * equity, room(cluster), budget)
         held = held_notional.get(m.yes_symbol, 0.0) + held_notional.get(m.no_symbol, 0.0)
         stake = min(stake, max(0.0, PER_MARKET_CAP * equity - held))
@@ -155,7 +162,7 @@ def plan_buys(
     for score, m, label, symbol, ask in candidates:
         if budget < 25.0:
             break
-        cluster = cluster_of(m.question)
+        cluster = cluster_of(m.question, m.event_id)
         scale = min(1.6, max(0.35, math.sqrt((1.0 - ask) / 0.03)))
         stake = PER_MARKET_CAP * equity * scale
         stake = min(stake, room(cluster), budget)
